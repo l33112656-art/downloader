@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YT İndirme Aracı (Admin Yetkisiz)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #e9eef7; }
+        .card-shadow { box-shadow: 0 15px 30px -5px rgba(0, 0, 0, 0.1), 0 6px 15px -4px rgba(0, 0, 0, 0.04); }
+        .yt-gradient { background: linear-gradient(135deg, #ff0000 0%, #cc0000 100%); }
+        @keyframes pulse-ring { 0% { transform: scale(.33); } 80%, 100% { opacity: 0; } }
+        @keyframes pulse-dot { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+        .live-indicator { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+        .live-indicator::before { content: ''; display: block; width: 10px; height: 10px; background-color: #10b981; border-radius: 50%; position: absolute; animation: pulse-ring 2s cubic-bezier(0.455, 0.03, 0.515, 0.955) -0.4s infinite; }
+        .live-indicator::after { content: ''; display: block; width: 10px; height: 10px; background-color: #10b981; border-radius: 50%; animation: pulse-dot 2s cubic-bezier(0.455, 0.03, 0.515, 0.955) -0.4s infinite; }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <div id="app" class="w-full max-w-lg bg-white p-8 rounded-2xl card-shadow border-t-4 border-red-600">
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-extrabold text-gray-800">
+                <span class="yt-gradient text-white px-2 py-1 rounded-md">YT</span> İndirme Aracı
+            </h1>
+            <p class="text-sm text-gray-500 mt-2">Uzman Raporu Mimarisinin Uygulaması (Maksimum 2 Saat)</p>
+        </div>
+        
+        <div class="flex justify-center mb-6">
+            <div class="live-indicator mr-2"></div>
+            <span class="text-sm font-medium text-emerald-600">API Bağlantısı Aktif (Süre Kontrolü)</span>
+        </div>
+
+        <div id="message-container" class="mb-6 hidden">
+            <div id="message-box" class="p-4 rounded-xl text-sm transition-all duration-300 border"></div>
+        </div>
+        
+        <form id="download-form">
+            <label for="url" class="block text-sm font-semibold text-gray-700 mb-2">YouTube Video URL'si</label>
+            <input 
+                type="url" 
+                id="url" 
+                name="url" 
+                required 
+                placeholder="https://www.youtube.com/watch?v=..." 
+                class="w-full p-3 border border-gray-300 rounded-xl focus:ring-red-500 focus:border-red-500 transition duration-150"
+            >
+            
+            <div class="mt-4">
+                <label class="block text-sm font-semibold text-gray-700 mb-2">Format</label>
+                <select id="preset" class="w-full p-3 border border-gray-300 rounded-xl focus:ring-red-500 focus:border-red-500">
+                    <option value="best">En iyi kalite</option>
+                    <option value="mp4" selected>MP4/H.264 + AAC (önerilen)</option>
+                    <option value="audio">Sadece ses (MP3)</option>
+                </select>
+            </div>
+            
+            <button 
+                type="submit" 
+                id="submit-button" 
+                class="w-full mt-5 py-3 px-4 yt-gradient text-white font-bold rounded-xl shadow-lg shadow-red-300/50 transition duration-200 ease-in-out hover:shadow-red-400/70 hover:opacity-90 disabled:bg-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
+            >
+                <span id="button-text">Video Süresini Kontrol Et ve İndirmeyi Başlat</span>
+                <svg id="loading-spinner" class="animate-spin h-5 w-5 text-white inline-block ml-2 hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+            </button>
+        </form>
+
+        <p class="text-xs text-gray-400 mt-6 text-center pt-4 border-t border-gray-100">
+            <span class="font-bold">Teknik Not:</span> Bu arayüz, indirme için yerel API'ye POST çağrısı yapar. Sunucu süreyi kontrol eder (≤ 2 saat) ve yt-dlp/ffmpeg ile indirir.
+        </p>
+    </div>
+
+    <script>
+        const form = document.getElementById('download-form');
+        const urlInput = document.getElementById('url');
+        const presetInput = document.getElementById('preset');
+        const button = document.getElementById('submit-button');
+        const buttonText = document.getElementById('button-text');
+        const spinner = document.getElementById('loading-spinner');
+        const messageContainer = document.getElementById('message-container');
+        const messageBox = document.getElementById('message-box');
+
+        function setUIState(isLoading){
+            button.disabled = isLoading;
+            spinner.classList.toggle('hidden', !isLoading);
+        }
+        function showMessage(msg, type){
+            messageContainer.classList.remove('hidden');
+            messageBox.className = 'p-4 rounded-xl text-sm transition-all duration-300 border';
+            if(type==='success') messageBox.classList.add('bg-green-50','text-green-800','border-green-300');
+            else if(type==='error') messageBox.classList.add('bg-red-50','text-red-800','border-red-300');
+            else messageBox.classList.add('bg-blue-50','text-blue-800','border-blue-300');
+            messageBox.innerHTML = msg;
+        }
+
+        form.addEventListener('submit', async (e)=>{
+            e.preventDefault();
+            const url = urlInput.value.trim();
+            const preset = presetInput.value;
+            if(!url || (!url.includes('youtube.com') && !url.includes('youtu.be'))){
+                showMessage("Lütfen geçerli bir YouTube URL'si girin.", 'error');
+                return;
+            }
+            setUIState(true);
+            showMessage('Video bilgileri kontrol ediliyor ve indirme başlatılıyor...', 'info');
+            try{
+                const res = await fetch('/api/download', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url, preset })
+                });
+                const data = await res.json().catch(()=>({ok:false,error:'Geçersiz yanıt'}));
+                if(!res.ok || !data.ok){
+                    throw new Error(data.error || 'İndirme başarısız');
+                }
+                const note = data.note ? `<div class="text-xs text-gray-500 mt-1">${data.note}</div>` : '';
+                showMessage(`<strong>Başarılı:</strong> '${data.message}'.<div class="text-xs text-gray-500 mt-1">Klasör: ${data.downloads}</div>${note}`, 'success');
+            }catch(err){
+                showMessage(`Hata: ${err.message}`, 'error');
+            }finally{
+                setUIState(false);
+            }
+        });
+    </script>
+</body>
+</html>
